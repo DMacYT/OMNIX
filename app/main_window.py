@@ -1,6 +1,6 @@
 import threading
 import customtkinter as ctk
-from tkinter import messagebox
+from tkinter import messagebox, simpledialog
 
 from app.database import ChatDatabase
 from core.ollama_client import OllamaClient, OllamaError
@@ -29,6 +29,9 @@ class OmnixApp(ctk.CTk):
         self.client = OllamaClient()
         self.conversation_id = None
         self.busy = False
+        self.cancel_event = None
+        self.system_prompt = self.db.get_setting("system_prompt", "You are OMNIX, a helpful local AI assistant. Be accurate, clear, and honest.")
+        self.temperature = float(self.db.get_setting("temperature", "0.7"))
         self.model_var = ctk.StringVar(value="Checking Ollama...")
         self.status_var = ctk.StringVar(value="Connecting to local AI")
         self._build_ui()
@@ -61,7 +64,12 @@ class OmnixApp(ctk.CTk):
             self.sidebar, text="+  New chat", height=42, corner_radius=10,
             fg_color=self.RED, hover_color="#bd3540", text_color="white",
             command=self.new_chat
-        ).pack(fill="x", padx=16, pady=(0, 16))
+        ).pack(fill="x", padx=16, pady=(0, 7))
+        ctk.CTkButton(
+            self.sidebar, text="⚙  Settings", height=34, corner_radius=9,
+            fg_color=self.PANEL_2, hover_color="#2b3039",
+            command=self.open_settings
+        ).pack(fill="x", padx=16, pady=(0, 15))
 
         ctk.CTkLabel(
             self.sidebar, text="YOUR CONVERSATIONS",
@@ -107,7 +115,12 @@ class OmnixApp(ctk.CTk):
             button_color=self.RED, button_hover_color="#bd3540",
             command=lambda _: self.status_var.set("Model selected")
         )
-        self.model_menu.grid(row=0, column=1, rowspan=2, padx=(8, 20), pady=16)
+        self.model_menu.grid(row=0, column=1, rowspan=2, padx=(8, 8), pady=16)
+        ctk.CTkButton(
+            header, text="↻", width=36, height=34, corner_radius=9,
+            fg_color=self.PANEL_2, hover_color="#2b3039",
+            command=self.refresh_models
+        ).grid(row=0, column=2, rowspan=2, padx=(0, 8), pady=16)
 
         self.chat_area = ctk.CTkScrollableFrame(
             main, fg_color=self.BG, corner_radius=0
@@ -131,7 +144,13 @@ class OmnixApp(ctk.CTk):
             corner_radius=10, fg_color=self.RED, hover_color="#bd3540",
             command=self.send_message
         )
-        self.send_button.grid(row=0, column=1, padx=(4, 10), pady=10)
+        self.send_button.grid(row=0, column=1, padx=(4, 6), pady=10)
+        self.stop_button = ctk.CTkButton(
+            composer, text="Stop", width=72, height=42, corner_radius=10,
+            fg_color="#343840", hover_color="#4a505b", state="disabled",
+            command=self.stop_generation
+        )
+        self.stop_button.grid(row=0, column=2, padx=(0, 10), pady=10)
 
         footer = ctk.CTkFrame(main, fg_color="transparent")
         footer.grid(row=3, column=0, sticky="ew", padx=20, pady=(0, 9))
@@ -208,7 +227,86 @@ class OmnixApp(ctk.CTk):
                 hover_color=self.PANEL_2, text_color=self.TEXT,
                 command=lambda cid=row["id"]: self.open_conversation(cid)
             )
-            button.pack(fill="x", pady=2)
+            row_frame = ctk.CTkFrame(self.history, fg_color="transparent")
+            row_frame.pack(fill="x", pady=2)
+            button.pack_forget()
+            button.configure(anchor="w", width=166)
+            button.pack(in_=row_frame, side="left", fill="x", expand=True)
+            ctk.CTkButton(
+                row_frame, text="⋯", width=30, height=35, corner_radius=8,
+                fg_color="transparent", hover_color=self.PANEL_2,
+                command=lambda cid=row["id"], title=row["title"]: self.manage_conversation(cid, title)
+            ).pack(side="right")
+
+    def manage_conversation(self, conversation_id: int, current_title: str):
+        if self.busy:
+            return
+        action = messagebox.askyesnocancel(
+            "Conversation",
+            f"Rename this conversation?\n\nYes = rename\nNo = delete\nCancel = keep it"
+        )
+        if action is None:
+            return
+        if action:
+            title = simpledialog.askstring("Rename conversation", "New conversation name:", initialvalue=current_title, parent=self)
+            if title and title.strip():
+                self.db.rename_conversation(conversation_id, title)
+        else:
+            if not messagebox.askyesno("Delete conversation", "Permanently delete this conversation and its messages?", parent=self):
+                return
+            self.db.delete_conversation(conversation_id)
+            if self.conversation_id == conversation_id:
+                self.new_chat()
+                return
+        self._refresh_history()
+
+    def open_settings(self):
+        window = ctk.CTkToplevel(self)
+        window.title("OMNIX Settings")
+        window.geometry("560x510")
+        window.resizable(False, False)
+        window.configure(fg_color=self.BG)
+        window.transient(self)
+        window.grab_set()
+
+        ctk.CTkLabel(window, text="Settings", font=ctk.CTkFont(size=23, weight="bold"),
+                     text_color=self.TEXT).pack(anchor="w", padx=24, pady=(22, 4))
+        ctk.CTkLabel(window, text="System instructions", text_color=self.MUTED).pack(anchor="w", padx=24, pady=(14, 6))
+        prompt_box = ctk.CTkTextbox(window, height=210, wrap="word", fg_color=self.PANEL_2)
+        prompt_box.pack(fill="x", padx=24)
+        prompt_box.insert("1.0", self.system_prompt)
+
+        temp_label = ctk.CTkLabel(window, text=f"Temperature: {self.temperature:.2f}", text_color=self.TEXT)
+        temp_label.pack(anchor="w", padx=24, pady=(20, 4))
+        temp_slider = ctk.CTkSlider(
+            window, from_=0, to=2, number_of_steps=40,
+            command=lambda value: temp_label.configure(text=f"Temperature: {value:.2f}")
+        )
+        temp_slider.set(self.temperature)
+        temp_slider.pack(fill="x", padx=24)
+
+        ctk.CTkLabel(
+            window, text="Lower values are more predictable; higher values are more creative.",
+            text_color=self.MUTED, font=ctk.CTkFont(size=11)
+        ).pack(anchor="w", padx=24, pady=(5, 0))
+
+        def save_settings():
+            self.system_prompt = prompt_box.get("1.0", "end").strip()
+            self.temperature = round(float(temp_slider.get()), 2)
+            self.db.set_setting("system_prompt", self.system_prompt)
+            self.db.set_setting("temperature", str(self.temperature))
+            self.status_var.set("Settings saved")
+            window.destroy()
+
+        ctk.CTkButton(
+            window, text="Save settings", height=40, fg_color=self.RED,
+            hover_color="#bd3540", command=save_settings
+        ).pack(fill="x", padx=24, pady=24)
+
+    def stop_generation(self):
+        if self.busy and self.cancel_event:
+            self.cancel_event.set()
+            self.status_var.set("Stopping generation...")
 
     def open_conversation(self, conversation_id: int):
         if self.busy:
@@ -269,22 +367,30 @@ class OmnixApp(ctk.CTk):
         self.busy = True
         self.send_button.configure(state="disabled", text="Thinking...")
         self.status_var.set(f"Generating with {model}...")
-        messages = [
+        messages = [{"role": "system", "content": self.system_prompt}]
+        messages.extend(
             {"role": item["role"], "content": item["content"]}
             for item in self.db.get_messages(self.conversation_id)
-        ]
+        )
+        self.cancel_event = threading.Event()
+        self.stop_button.configure(state="normal")
         threading.Thread(
-            target=self._generate, args=(model, messages, answer_widget), daemon=True
+            target=self._generate,
+            args=(model, messages, answer_widget, self.temperature, self.cancel_event),
+            daemon=True
         ).start()
 
-    def _generate(self, model, messages, answer_widget):
+    def _generate(self, model, messages, answer_widget, temperature, cancel_event):
         chunks = []
         try:
-            for chunk in self.client.stream_chat(model, messages):
+            for chunk in self.client.stream_chat(model, messages, temperature, cancel_event):
                 chunks.append(chunk)
                 text = "".join(chunks)
                 self.after(0, lambda value=text: self._update_answer(answer_widget, value))
             answer = "".join(chunks).strip()
+            if cancel_event.is_set():
+                self.after(0, lambda value=answer: self._finish_generation(value, answer_widget, cancelled=True))
+                return
             self.after(
                 0,
                 lambda value=answer: self._finish_generation(
@@ -310,16 +416,19 @@ class OmnixApp(ctk.CTk):
         if widget.winfo_exists():
             widget.configure(text=text)
 
-    def _finish_generation(self, message, answer_widget, failed=False):
+    def _finish_generation(self, message, answer_widget, failed=False, cancelled=False):
         if answer_widget.winfo_exists():
             answer_widget.configure(text=message)
         if failed:
             self.status_var.set("Generation failed")
         else:
-            self.db.add_message(self.conversation_id, "assistant", message)
-            self.status_var.set("Response complete")
+            if message:
+                self.db.add_message(self.conversation_id, "assistant", message)
+            self.status_var.set("Generation stopped" if cancelled else "Response complete")
         self.busy = False
+        self.cancel_event = None
         self.send_button.configure(state="normal", text="Send  ➤")
+        self.stop_button.configure(state="disabled")
         self._refresh_history()
 
     def on_close(self):
