@@ -10,10 +10,19 @@ if not exist ".venv\Scripts\python.exe" (
     exit /b 1
 )
 
+if not exist "logs" mkdir "logs"
+
 echo Starting OMNIX...
-".venv\Scripts\python.exe" main.py
-if errorlevel 1 (
-    echo.
-    echo OMNIX closed with an error.
-    pause
+echo Console output is also saved to logs\omnix_console.log
+echo.
+".venv\Scripts\python.exe" -X faulthandler -u main.py >> "logs\omnix_console.log" 2>&1
+set APP_EXIT=%ERRORLEVEL%
+
+echo.
+if not "%APP_EXIT%"=="0" (
+    echo OMNIX closed with exit code %APP_EXIT%.
+    echo See logs\omnix_console.log for details.
+) else (
+    echo OMNIX closed normally.
 )
+pause
