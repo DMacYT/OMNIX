@@ -22,8 +22,13 @@ set HF_HOME=%CD%\models\huggingface
 set HUGGINGFACE_HUB_CACHE=%CD%\models\huggingface\hub
 if not exist "%HF_HOME%" mkdir "%HF_HOME%"
 
-echo [1/3] Installing CUDA PyTorch (CUDA 12.8)...
-".venv\Scripts\python.exe" -m pip install --upgrade torch torchvision --index-url https://download.pytorch.org/whl/cu128
+echo [1/3] Updating pip...
+".venv\Scripts\python.exe" -m pip install --upgrade pip
+if errorlevel 1 goto error
+
+echo.
+echo [1/3] Installing CUDA PyTorch (CUDA 13.0)...
+".venv\Scripts\python.exe" -m pip install --upgrade torch torchvision --index-url https://download.pytorch.org/whl/cu130
 if errorlevel 1 goto error
 
 echo.
