@@ -347,7 +347,7 @@ class OmnixApp(ctk.CTk):
             ctk.CTkButton(
                 top, text="Copy", width=48, height=23, corner_radius=6,
                 fg_color=self.PANEL_2, hover_color="#303641",
-                command=lambda value=content: self._copy_text(value)
+                command=lambda card=frame: self._copy_text(card.winfo_children()[-1].get("1.0", "end-1c"))
             ).pack(side="right")
         line_count = max(2, min(30, content.count("\n") + 2))
         textbox = ctk.CTkTextbox(
@@ -570,18 +570,11 @@ class OmnixApp(ctk.CTk):
             fg_color=self.RED, hover_color="#bd3540", command=download
         )
         download_button.pack(side="right")
-        self._register_popup_callback(window, render, load, progress)
+        load()
 
         def close():
             window.destroy()
         ctk.CTkButton(window, text="Close", fg_color=self.PANEL_2, command=close).pack(pady=(0, 16))
-
-    def _register_popup_callback(self, window, render, load, progress):
-        original = self._process_events
-        if not hasattr(self, "_popup_targets"):
-            self._popup_targets = []
-        self._popup_targets.append((window, render, progress))
-        load()
 
     def open_knowledge_manager(self):
         window = ctk.CTkToplevel(self)
