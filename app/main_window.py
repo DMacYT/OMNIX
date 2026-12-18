@@ -714,13 +714,33 @@ class OmnixApp(ctk.CTk):
     def export_menu(self):
         menu = ctk.CTkToplevel(self)
         menu.title("Export")
-        menu.geometry("340x190")
+        menu.geometry("340x235")
         menu.configure(fg_color=self.BG)
         menu.transient(self)
         menu.grab_set()
         ctk.CTkLabel(menu, text="Export conversation", font=ctk.CTkFont(size=20, weight="bold")).pack(pady=(20, 14))
         ctk.CTkButton(menu, text="Markdown (.md)", command=lambda: (menu.destroy(), self.export_conversation())).pack(fill="x", padx=24, pady=4)
         ctk.CTkButton(menu, text="Training JSONL (.jsonl)", command=lambda: (menu.destroy(), self.export_training_jsonl())).pack(fill="x", padx=24, pady=4)
+        ctk.CTkButton(
+            menu, text="Clear messages in this chat",
+            fg_color="#343840", hover_color="#8f3038",
+            command=lambda: (menu.destroy(), self.clear_current_conversation())
+        ).pack(fill="x", padx=24, pady=4)
+
+    def clear_current_conversation(self):
+        if self.busy or not self.conversation_id:
+            return
+        if not messagebox.askyesno(
+            "Clear conversation",
+            "Delete all messages in this conversation? The empty conversation will remain.",
+            parent=self
+        ):
+            return
+        self.db.clear_conversation(self.conversation_id)
+        self._clear_chat_view()
+        self._show_welcome()
+        self._refresh_history()
+        self.status_var.set("Conversation cleared")
 
     def export_conversation(self):
         if not self.conversation_id:
