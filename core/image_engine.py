@@ -64,6 +64,8 @@ def _install_proxy_compatibility():
     """
     try:
         import httpx2._client as httpx2_client
+        if getattr(httpx2_client.get_environment_proxies, "_omnix_compatible", False):
+            return
         original_get_proxies = httpx2_client.get_environment_proxies
 
         def get_compatible_proxies():
@@ -81,6 +83,7 @@ def _install_proxy_compatibility():
                 compatible[scheme] = proxy
             return compatible
 
+        get_compatible_proxies._omnix_compatible = True
         httpx2_client.get_environment_proxies = get_compatible_proxies
         logger.info("HTTPX2 proxy compatibility filter installed")
     except Exception:
