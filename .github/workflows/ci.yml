@@ -16,5 +16,9 @@ jobs:
           python-version: "3.11"
       - name: Compile Python files
         run: python -m compileall -q .
-      - name: Validate example training dataset
+      - name: Validate example dataset
         run: python training/validate_dataset.py training/dataset.example.jsonl
+      - name: Build sample train/eval split
+        run: python training/build_dataset.py training/dataset.example.jsonl --output-dir /tmp/omnix-dataset --eval-ratio 0.25
+      - name: Run database tests
+        run: python -m unittest discover -s tests -v
