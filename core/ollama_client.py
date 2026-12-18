@@ -32,6 +32,39 @@ class OllamaClient:
         except (ValueError, KeyError) as exc:
             raise OllamaError("Ollama returned an unexpected model list.") from exc
 
+    def pull_model(self, model: str):
+        try:
+            with requests.post(
+                f"{self.base_url}/api/pull",
+                json={"name": model, "stream": True},
+                stream=True,
+                timeout=(self.timeout, 1800),
+            ) as response:
+                response.raise_for_status()
+                for line in response.iter_lines(decode_unicode=True):
+                    if not line:
+                        continue
+                    try:
+                        data = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if data.get("error"):
+                        raise OllamaError(data["error"])
+                    yield data
+        except requests.RequestException as exc:
+            raise OllamaError(f"Could not download model: {exc}") from exc
+
+    def delete_model(self, model: str) -> None:
+        try:
+            response = requests.delete(
+                f"{self.base_url}/api/delete",
+                json={"name": model},
+                timeout=self.timeout,
+            )
+            response.raise_for_status()
+        except requests.RequestException as exc:
+            raise OllamaError(f"Could not delete model: {exc}") from exc
+
     def stream_chat(
         self,
         model: str,
