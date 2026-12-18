@@ -7,7 +7,7 @@
 ## Highlights
 
 - Local AI chat with streamed responses and cancellation.
-- Local image generation through an optional ComfyUI installation.
+- Native local image generation through OMNIX Image Engine (Diffusers + CUDA PyTorch).
 - Markdown-style formatting, headings, lists, inline code and fenced code blocks.
 - Syntax highlighting for common programming languages via Pygments.
 - Conversation history in a local SQLite database.
@@ -57,7 +57,7 @@ ollama pull qwen3:4b
 Open **Models** to download a model, view installed models, or remove one. Model files are stored and managed by Ollama, not inside the repository folder.
 
 ### Image Studio
-Open **Images** to generate pictures locally through ComfyUI. Install and start ComfyUI separately, place a compatible checkpoint in its `models/checkpoints` folder, and make sure its local server is available at `http://127.0.0.1:8188`. OMNIX detects installed checkpoints automatically. Generated images are saved in `%USERPROFILE%\\Pictures\\OMNIX`. Image generation does not use Ollama; it requires ComfyUI and a separate image checkpoint.
+Open **Images** and click **Install / repair Image Engine**. OMNIX installs CUDA-enabled PyTorch and Diffusers into its existing virtual environment. Restart OMNIX after setup. The first generation downloads the Stable Diffusion 1.5 model automatically; model files are cached under the repository's `models/huggingface` folder, and generated images plus prompt metadata are saved under `generated_images`. This engine runs locally on an NVIDIA GPU and does not use Ollama or ComfyUI. The installer uses the PyTorch CUDA 12.8 wheel index; a recent NVIDIA driver is required.
 
 ### Knowledge Base
 Open **Knowledge** → **Add documents** to import local reference material. OMNIX stores extracted text in its local SQLite database and searches for matching terms when you ask a question. This is lightweight keyword retrieval, not a full vector database or guaranteed semantic search. PDF support uses text extraction; scanned image-only PDFs need OCR and are not currently indexed.
