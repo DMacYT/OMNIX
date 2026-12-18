@@ -1,4 +1,5 @@
 import json
+import threading
 import requests
 
 
@@ -10,6 +11,14 @@ class OllamaClient:
     def __init__(self, base_url: str = "http://localhost:11434", timeout: int = 20):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+
+    def is_available(self) -> bool:
+        try:
+            response = requests.get(f"{self.base_url}/api/version", timeout=3)
+            response.raise_for_status()
+            return True
+        except requests.RequestException:
+            return False
 
     def list_models(self) -> list[str]:
         try:
@@ -23,12 +32,18 @@ class OllamaClient:
         except (ValueError, KeyError) as exc:
             raise OllamaError("Ollama returned an unexpected model list.") from exc
 
-    def stream_chat(self, model: str, messages: list[dict]):
+    def stream_chat(
+        self,
+        model: str,
+        messages: list[dict],
+        temperature: float = 0.7,
+        cancel_event: threading.Event | None = None,
+    ):
         payload = {
             "model": model,
             "messages": messages,
             "stream": True,
-            "options": {"temperature": 0.7},
+            "options": {"temperature": max(0.0, min(2.0, float(temperature)))},
         }
         try:
             with requests.post(
@@ -39,6 +54,8 @@ class OllamaClient:
             ) as response:
                 response.raise_for_status()
                 for line in response.iter_lines(decode_unicode=True):
+                    if cancel_event and cancel_event.is_set():
+                        return
                     if not line:
                         continue
                     try:
