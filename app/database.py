@@ -13,6 +13,7 @@ class ChatDatabase:
         self.connection = sqlite3.connect(DB_PATH)
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
+        self.connection.execute("PRAGMA journal_mode = WAL")
         self._initialize()
 
     def _initialize(self) -> None:
@@ -40,6 +41,16 @@ class ChatDatabase:
                 CREATE TABLE IF NOT EXISTS settings (
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL
+                )
+            """)
+            self.connection.execute("""
+                CREATE TABLE IF NOT EXISTS documents (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    source_path TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    added_at TEXT NOT NULL,
+                    UNIQUE(source_path)
                 )
             """)
 
@@ -70,12 +81,27 @@ class ChatDatabase:
             )
         return int(cursor.lastrowid)
 
-    def list_conversations(self):
+    def list_conversations(self, search: str = ""):
+        if search.strip():
+            term = f"%{search.strip()}%"
+            return self.connection.execute(
+                "SELECT DISTINCT c.id, c.title, c.updated_at FROM conversations c "
+                "LEFT JOIN messages m ON m.conversation_id = c.id "
+                "WHERE c.title LIKE ? OR m.content LIKE ? "
+                "ORDER BY c.updated_at DESC",
+                (term, term),
+            ).fetchall()
         return self.connection.execute(
             "SELECT id, title, updated_at FROM conversations ORDER BY updated_at DESC"
         ).fetchall()
 
-    def get_messages(self, conversation_id: int):
+    def get_messages(self, conversation_id: int, limit: int | None = None):
+        if limit and limit > 0:
+            return self.connection.execute(
+                "SELECT role, content FROM messages WHERE conversation_id = ? "
+                "ORDER BY id DESC LIMIT ?",
+                (conversation_id, limit),
+            ).fetchall()[::-1]
         return self.connection.execute(
             "SELECT role, content FROM messages WHERE conversation_id = ? ORDER BY id",
             (conversation_id,),
@@ -88,26 +114,17 @@ class ChatDatabase:
                 "INSERT INTO messages(conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)",
                 (conversation_id, role, content, now),
             )
-            if role == "user":
-                row = self.connection.execute(
-                    "SELECT title FROM conversations WHERE id = ?", (conversation_id,)
-                ).fetchone()
-                if row and row["title"] == "New chat":
-                    title = " ".join(content.strip().split())[:42] or "New chat"
-                    self.connection.execute(
-                        "UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?",
-                        (title, now, conversation_id),
-                    )
-                else:
-                    self.connection.execute(
-                        "UPDATE conversations SET updated_at = ? WHERE id = ?",
-                        (now, conversation_id),
-                    )
+            row = self.connection.execute(
+                "SELECT title FROM conversations WHERE id = ?", (conversation_id,)
+            ).fetchone()
+            if role == "user" and row and row["title"] == "New chat":
+                title = " ".join(content.strip().split())[:42] or "New chat"
             else:
-                self.connection.execute(
-                    "UPDATE conversations SET updated_at = ? WHERE id = ?",
-                    (now, conversation_id),
-                )
+                title = row["title"] if row else "New chat"
+            self.connection.execute(
+                "UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?",
+                (title, now, conversation_id),
+            )
 
     def rename_conversation(self, conversation_id: int, title: str) -> None:
         clean_title = " ".join(title.strip().split())[:60] or "New chat"
@@ -120,6 +137,49 @@ class ChatDatabase:
     def delete_conversation(self, conversation_id: int) -> None:
         with self.connection:
             self.connection.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,))
+
+    def clear_conversation(self, conversation_id: int) -> None:
+        with self.connection:
+            self.connection.execute("DELETE FROM messages WHERE conversation_id = ?", (conversation_id,))
+            self.connection.execute(
+                "UPDATE conversations SET title = 'New chat', updated_at = ? WHERE id = ?",
+                (self._now(), conversation_id),
+            )
+
+    def add_document(self, name: str, source_path: str, content: str) -> None:
+        with self.connection:
+            self.connection.execute(
+                "INSERT INTO documents(name, source_path, content, added_at) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(source_path) DO UPDATE SET name=excluded.name, "
+                "content=excluded.content, added_at=excluded.added_at",
+                (name, source_path, content, self._now()),
+            )
+
+    def list_documents(self):
+        return self.connection.execute(
+            "SELECT id, name, source_path, added_at FROM documents ORDER BY added_at DESC"
+        ).fetchall()
+
+    def get_relevant_documents(self, query: str, limit: int = 3):
+        words = {word.lower() for word in query.split() if len(word) > 3}
+        if not words:
+            return []
+        rows = self.connection.execute(
+            "SELECT id, name, content FROM documents"
+        ).fetchall()
+        scored = []
+        for row in rows:
+            text = row["content"]
+            lowered = text.lower()
+            score = sum(lowered.count(word) for word in words)
+            if score:
+                scored.append((score, row))
+        scored.sort(key=lambda item: item[0], reverse=True)
+        return [row for _, row in scored[:limit]]
+
+    def delete_document(self, document_id: int) -> None:
+        with self.connection:
+            self.connection.execute("DELETE FROM documents WHERE id = ?", (document_id,))
 
     def close(self) -> None:
         self.connection.close()
