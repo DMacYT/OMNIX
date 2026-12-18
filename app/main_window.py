@@ -285,24 +285,38 @@ class OmnixApp(ctk.CTk):
                 text = "".join(chunks)
                 self.after(0, lambda value=text: self._update_answer(answer_widget, value))
             answer = "".join(chunks).strip()
-            if answer:
-                self.db.add_message(self.conversation_id, "assistant", answer)
-            self.after(0, lambda: self._finish_generation(answer or "The model returned an empty response."))
+            self.after(
+                0,
+                lambda value=answer: self._finish_generation(
+                    value or "The model returned an empty response.",
+                    answer_widget,
+                    failed=not bool(value),
+                ),
+            )
         except OllamaError as exc:
             error = f"OMNIX error: {exc}"
-            self.after(0, lambda value=error: self._finish_generation(value, failed=True))
+            self.after(
+                0,
+                lambda value=error: self._finish_generation(value, answer_widget, failed=True),
+            )
+        except Exception as exc:
+            error = f"Unexpected error: {exc}"
+            self.after(
+                0,
+                lambda value=error: self._finish_generation(value, answer_widget, failed=True),
+            )
 
     def _update_answer(self, widget, text):
         if widget.winfo_exists():
             widget.configure(text=text)
 
-    def _finish_generation(self, message, failed=False):
+    def _finish_generation(self, message, answer_widget, failed=False):
+        if answer_widget.winfo_exists():
+            answer_widget.configure(text=message)
         if failed:
-            # Keep failures visible, but do not save them as assistant answers.
-            for widget in self.chat_area.winfo_children():
-                pass
             self.status_var.set("Generation failed")
         else:
+            self.db.add_message(self.conversation_id, "assistant", message)
             self.status_var.set("Response complete")
         self.busy = False
         self.send_button.configure(state="normal", text="Send  ➤")
