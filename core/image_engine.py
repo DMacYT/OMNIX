@@ -55,31 +55,63 @@ def engine_status():
         return {"installed": False, "cuda": False, "gpu": "Not installed"}
 
 
-def _sanitize_unsupported_proxy_env():
+def _install_proxy_compatibility():
     """
-    httpx used by Hugging Face Hub does not accept SOCKS4 proxy URLs.
-    Remove only SOCKS4 environment entries for this process; a full-tunnel
-    VPN remains active at the OS network layer. SOCKS5 entries are preserved.
+    Filter unsupported SOCKS4 proxies from HTTPX2's discovered proxy map.
+    On Windows, urllib/httpx2 can discover proxies from the system registry,
+    not just environment variables, so editing os.environ alone is insufficient.
+    SOCKS5 and HTTP(S) proxies are preserved.
     """
-    proxy_keys = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
-                  "http_proxy", "https_proxy", "all_proxy")
-    for key in proxy_keys:
-        value = os.environ.get(key, "").strip()
-        if value.lower().startswith("socks4://") or value.lower().startswith("socks4a://"):
-            logger.warning("Ignoring unsupported %s=%s proxy scheme; use SOCKS5 or a full-tunnel VPN",
-                           key, value.split("://", 1)[0].lower())
-            os.environ.pop(key, None)
+    try:
+        import httpx2._client as httpx2_client
+        original_get_proxies = httpx2_client.get_environment_proxies
+
+        def get_compatible_proxies():
+            proxies = original_get_proxies()
+            compatible = {}
+            for scheme, proxy in proxies.items():
+                proxy_text = str(proxy).strip().lower()
+                if proxy_text.startswith(("socks4://", "socks4a://")):
+                    logger.warning(
+                        "Ignoring unsupported SOCKS4 proxy discovered for %s. "
+                        "Use SOCKS5 in the VPN app or enable full-tunnel VPN mode.",
+                        scheme,
+                    )
+                    continue
+                compatible[scheme] = proxy
+            return compatible
+
+        httpx2_client.get_environment_proxies = get_compatible_proxies
+        logger.info("HTTPX2 proxy compatibility filter installed")
+    except Exception:
+        logger.exception("Could not install HTTPX2 proxy compatibility filter")
+        raise
+
+
+def _proxy_diagnostics():
+    """Report proxy schemes discovered by the same mechanism HTTPX2 uses."""
+    try:
+        import httpx2._client as httpx2_client
+        proxies = httpx2_client.get_environment_proxies()
+        if not proxies:
+            logger.info("No HTTPX2 proxy configuration detected")
+        for scheme, proxy in proxies.items():
+            value = str(proxy).strip()
+            proxy_scheme = value.split("://", 1)[0].lower() if "://" in value else "unknown"
+            logger.info("HTTPX2 proxy detected for %s (scheme=%s)", scheme, proxy_scheme)
+    except Exception:
+        logger.exception("Proxy diagnostics failed")
 
 
 def load_pipeline(status_callback=None):
     global _pipeline
-    _sanitize_unsupported_proxy_env()
     with _lock:
         if _pipeline is not None:
             return _pipeline
         try:
             import torch
             from diffusers import StableDiffusionPipeline
+            _install_proxy_compatibility()
         except ImportError as exc:
             raise ImageEngineError("Image Engine is not installed. Close OMNIX and run setup_image_engine.bat.") from exc
         if not torch.cuda.is_available():
