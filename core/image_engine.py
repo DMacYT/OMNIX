@@ -18,6 +18,11 @@ logger = logging.getLogger("omnix.image_engine")
 
 os.environ.setdefault("HF_HOME", str(CACHE_DIR))
 os.environ.setdefault("HUGGINGFACE_HUB_CACHE", str(CACHE_DIR / "hub"))
+# Hugging Face Hub and Requests honor standard system proxy variables.
+# A Windows-level VPN works automatically; proxy URLs can be supplied through
+# HTTP_PROXY / HTTPS_PROXY / ALL_PROXY without hardcoding credentials here.
+os.environ.setdefault("HF_HUB_ETAG_TIMEOUT", "60")
+os.environ.setdefault("HF_HUB_DOWNLOAD_TIMEOUT", "300")
 
 
 class ImageEngineError(RuntimeError):
@@ -51,6 +56,11 @@ def load_pipeline(status_callback=None):
             status_callback("Loading image model (first launch downloads several GB)...")
         try:
             logger.info("Loading model %s; torch=%s cuda=%s", MODEL_ID, torch.__version__, torch.cuda.get_device_name(0))
+            logger.info("Network proxy configured: http=%s https=%s all=%s",
+                        bool(os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy")),
+                        bool(os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")),
+                        bool(os.environ.get("ALL_PROXY") or os.environ.get("all_proxy")))
+            logger.info("Hugging Face cache: %s", CACHE_DIR)
             pipe = StableDiffusionPipeline.from_pretrained(
                 MODEL_ID, torch_dtype=torch.float16, use_safetensors=True,
                 cache_dir=str(CACHE_DIR),
@@ -62,7 +72,7 @@ def load_pipeline(status_callback=None):
             logger.info("Pipeline loaded with model CPU offload")
             return _pipeline
         except Exception as exc:
-            logger.exception("Model loading failed")
+            logger.exception("Model loading failed; check VPN/proxy connectivity and available RAM/VRAM")
             raise ImageEngineError(f"Could not load image model: {exc}. See logs/image_engine.log") from exc
 
 
