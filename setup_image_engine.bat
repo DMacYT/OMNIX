@@ -33,7 +33,7 @@ if errorlevel 1 goto error
 
 echo.
 echo [2/3] Installing Diffusers and model libraries...
-".venv\Scripts\python.exe" -m pip install --upgrade diffusers transformers accelerate safetensors
+".venv\Scripts\python.exe" -m pip install --upgrade diffusers transformers accelerate safetensors "httpx[socks]" "requests[socks]"
 if errorlevel 1 goto error
 
 echo.
