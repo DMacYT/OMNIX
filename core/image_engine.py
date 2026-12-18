@@ -1,5 +1,6 @@
 import os
 import threading
+import logging
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -9,6 +10,11 @@ OUTPUT_DIR = ROOT / "generated_images"
 MODEL_ID = "stable-diffusion-v1-5/stable-diffusion-v1-5"
 _pipeline = None
 _lock = threading.Lock()
+LOG_DIR = ROOT / "logs"
+LOG_DIR.mkdir(parents=True, exist_ok=True)
+logging.basicConfig(filename=str(LOG_DIR / "image_engine.log"), level=logging.INFO,
+                    format="%(asctime)s %(levelname)s %(message)s", encoding="utf-8")
+logger = logging.getLogger("omnix.image_engine")
 
 os.environ.setdefault("HF_HOME", str(CACHE_DIR))
 os.environ.setdefault("HUGGINGFACE_HUB_CACHE", str(CACHE_DIR / "hub"))
@@ -44,21 +50,26 @@ def load_pipeline(status_callback=None):
         if status_callback:
             status_callback("Loading image model (first launch downloads several GB)...")
         try:
+            logger.info("Loading model %s; torch=%s cuda=%s", MODEL_ID, torch.__version__, torch.cuda.get_device_name(0))
             pipe = StableDiffusionPipeline.from_pretrained(
                 MODEL_ID, torch_dtype=torch.float16, use_safetensors=True,
                 cache_dir=str(CACHE_DIR),
             )
-            pipe = pipe.to("cuda")
             pipe.enable_attention_slicing()
+            pipe.enable_vae_slicing()
+            pipe.enable_model_cpu_offload()
             _pipeline = pipe
+            logger.info("Pipeline loaded with model CPU offload")
             return _pipeline
         except Exception as exc:
-            raise ImageEngineError(f"Could not load image model: {exc}") from exc
+            logger.exception("Model loading failed")
+            raise ImageEngineError(f"Could not load image model: {exc}. See logs/image_engine.log") from exc
 
 
 def generate_image(prompt, negative_prompt="", width=512, height=512, steps=25, guidance=7.5, seed=-1, status_callback=None):
     if not prompt.strip():
         raise ImageEngineError("Enter an image description first.")
+    logger.info("Generation requested: size=%sx%s steps=%s", width, height, steps)
     pipe = load_pipeline(status_callback)
     import torch
     import json
@@ -81,7 +92,13 @@ def generate_image(prompt, negative_prompt="", width=512, height=512, steps=25, 
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         return path
     except Exception as exc:
-        raise ImageEngineError(f"Image generation failed: {exc}") from exc
+        logger.exception("Image generation failed")
+        if "out of memory" in str(exc).lower():
+            try:
+                torch.cuda.empty_cache()
+            except Exception:
+                pass
+        raise ImageEngineError(f"Image generation failed: {exc}. See logs/image_engine.log") from exc
 
 
 def list_generations():
