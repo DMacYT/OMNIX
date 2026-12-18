@@ -55,8 +55,25 @@ def engine_status():
         return {"installed": False, "cuda": False, "gpu": "Not installed"}
 
 
+def _sanitize_unsupported_proxy_env():
+    """
+    httpx used by Hugging Face Hub does not accept SOCKS4 proxy URLs.
+    Remove only SOCKS4 environment entries for this process; a full-tunnel
+    VPN remains active at the OS network layer. SOCKS5 entries are preserved.
+    """
+    proxy_keys = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+                  "http_proxy", "https_proxy", "all_proxy")
+    for key in proxy_keys:
+        value = os.environ.get(key, "").strip()
+        if value.lower().startswith("socks4://") or value.lower().startswith("socks4a://"):
+            logger.warning("Ignoring unsupported %s=%s proxy scheme; use SOCKS5 or a full-tunnel VPN",
+                           key, value.split("://", 1)[0].lower())
+            os.environ.pop(key, None)
+
+
 def load_pipeline(status_callback=None):
     global _pipeline
+    _sanitize_unsupported_proxy_env()
     with _lock:
         if _pipeline is not None:
             return _pipeline
