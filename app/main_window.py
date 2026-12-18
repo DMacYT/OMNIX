@@ -120,7 +120,12 @@ class OmnixApp(ctk.CTk):
             header, text="↻", width=36, height=34, corner_radius=9,
             fg_color=self.PANEL_2, hover_color="#2b3039",
             command=self.refresh_models
-        ).grid(row=0, column=2, rowspan=2, padx=(0, 8), pady=16)
+        ).grid(row=0, column=2, rowspan=2, padx=(0, 6), pady=16)
+        ctk.CTkButton(
+            header, text="Models", width=70, height=34, corner_radius=9,
+            fg_color=self.PANEL_2, hover_color="#2b3039",
+            command=self.open_model_manager
+        ).grid(row=0, column=3, rowspan=2, padx=(0, 16), pady=16)
 
         self.chat_area = ctk.CTkScrollableFrame(
             main, fg_color=self.BG, corner_radius=0
@@ -221,17 +226,15 @@ class OmnixApp(ctk.CTk):
         for widget in self.history.winfo_children():
             widget.destroy()
         for row in self.db.list_conversations():
+            row_frame = ctk.CTkFrame(self.history, fg_color="transparent")
+            row_frame.pack(fill="x", pady=2)
             button = ctk.CTkButton(
-                self.history, text=row["title"], anchor="w", height=35,
+                row_frame, text=row["title"], anchor="w", height=35,
                 corner_radius=8, fg_color="transparent",
                 hover_color=self.PANEL_2, text_color=self.TEXT,
                 command=lambda cid=row["id"]: self.open_conversation(cid)
             )
-            row_frame = ctk.CTkFrame(self.history, fg_color="transparent")
-            row_frame.pack(fill="x", pady=2)
-            button.pack_forget()
-            button.configure(anchor="w", width=166)
-            button.pack(in_=row_frame, side="left", fill="x", expand=True)
+            button.pack(side="left", fill="x", expand=True)
             ctk.CTkButton(
                 row_frame, text="⋯", width=30, height=35, corner_radius=8,
                 fg_color="transparent", hover_color=self.PANEL_2,
@@ -259,6 +262,99 @@ class OmnixApp(ctk.CTk):
                 self.new_chat()
                 return
         self._refresh_history()
+
+    def open_model_manager(self):
+        window = ctk.CTkToplevel(self)
+        window.title("OMNIX Model Manager")
+        window.geometry("520x470")
+        window.configure(fg_color=self.BG)
+        window.transient(self)
+        window.grab_set()
+
+        ctk.CTkLabel(window, text="Model manager", font=ctk.CTkFont(size=22, weight="bold"),
+                     text_color=self.TEXT).pack(anchor="w", padx=22, pady=(20, 4))
+        ctk.CTkLabel(window, text="Models installed in your local Ollama library",
+                     text_color=self.MUTED).pack(anchor="w", padx=22, pady=(0, 12))
+        model_list = ctk.CTkScrollableFrame(window, fg_color=self.PANEL, height=220)
+        model_list.pack(fill="both", expand=True, padx=22, pady=(0, 12))
+
+        def render_models(models):
+            for child in model_list.winfo_children():
+                child.destroy()
+            if not models:
+                ctk.CTkLabel(model_list, text="No models installed", text_color=self.MUTED).pack(pady=18)
+            for name in models:
+                line = ctk.CTkFrame(model_list, fg_color="transparent")
+                line.pack(fill="x", padx=6, pady=4)
+                ctk.CTkLabel(line, text=name, text_color=self.TEXT, anchor="w").pack(side="left", fill="x", expand=True)
+                ctk.CTkButton(
+                    line, text="Remove", width=72, height=28,
+                    fg_color="#343840", hover_color="#8f3038",
+                    command=lambda item=name: remove_model(item)
+                ).pack(side="right")
+
+        def load_models():
+            def worker():
+                try:
+                    models = self.client.list_models()
+                    self.after(0, lambda: render_models(models))
+                except OllamaError as exc:
+                    self.after(0, lambda: self.status_var.set(str(exc)))
+            threading.Thread(target=worker, daemon=True).start()
+
+        def remove_model(name):
+            if not messagebox.askyesno("Remove model", f"Delete {name} from this PC?", parent=window):
+                return
+            self.status_var.set(f"Removing {name}...")
+            def worker():
+                try:
+                    self.client.delete_model(name)
+                    models = self.client.list_models()
+                    self.after(0, lambda: (render_models(models), self._set_models(models), self.status_var.set(f"Removed {name}")))
+                except OllamaError as exc:
+                    self.after(0, lambda: self.status_var.set(str(exc)))
+            threading.Thread(target=worker, daemon=True).start()
+
+        download_row = ctk.CTkFrame(window, fg_color="transparent")
+        download_row.pack(fill="x", padx=22, pady=(0, 8))
+        model_entry = ctk.CTkEntry(download_row, placeholder_text="Model name, e.g. qwen3:4b")
+        model_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        progress_label = ctk.CTkLabel(window, text="Download a model by its Ollama name", text_color=self.MUTED)
+        progress_label.pack(anchor="w", padx=22, pady=(0, 6))
+
+        def download_model():
+            name = model_entry.get().strip()
+            if not name or " " in name:
+                messagebox.showwarning("OMNIX", "Enter a valid model name, for example qwen3:4b.", parent=window)
+                return
+            download_button.configure(state="disabled", text="Downloading...")
+            progress_label.configure(text=f"Starting download: {name}")
+            def worker():
+                try:
+                    for item in self.client.pull_model(name):
+                        status = item.get("status", "Downloading")
+                        total = item.get("total")
+                        completed = item.get("completed")
+                        if total and completed:
+                            status = f"{status} — {int(completed * 100 / total)}%"
+                        self.after(0, lambda value=status: progress_label.configure(text=value))
+                    models = self.client.list_models()
+                    self.after(0, lambda: (render_models(models), self._set_models(models),
+                                           download_button.configure(state="normal", text="Download"),
+                                           progress_label.configure(text=f"{name} is ready")))
+                except OllamaError as exc:
+                    self.after(0, lambda: (download_button.configure(state="normal", text="Download"),
+                                           progress_label.configure(text=str(exc))))
+            threading.Thread(target=worker, daemon=True).start()
+
+        download_button = ctk.CTkButton(
+            download_row, text="Download", width=100, height=34,
+            fg_color=self.RED, hover_color="#bd3540", command=download_model
+        )
+        download_button.pack(side="right")
+        load_models()
+        ctk.CTkButton(window, text="Close", fg_color=self.PANEL_2,
+                      hover_color="#2b3039", command=window.destroy).pack(fill="x", padx=22, pady=(0, 18))
 
     def open_settings(self):
         window = ctk.CTkToplevel(self)
