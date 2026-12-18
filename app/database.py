@@ -36,10 +36,30 @@ class ChatDatabase:
                         ON DELETE CASCADE
                 )
             """)
+            self.connection.execute("""
+                CREATE TABLE IF NOT EXISTS settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                )
+            """)
 
     @staticmethod
     def _now() -> str:
         return datetime.now().isoformat(timespec="seconds")
+
+    def get_setting(self, key: str, default: str = "") -> str:
+        row = self.connection.execute(
+            "SELECT value FROM settings WHERE key = ?", (key,)
+        ).fetchone()
+        return row["value"] if row else default
+
+    def set_setting(self, key: str, value: str) -> None:
+        with self.connection:
+            self.connection.execute(
+                "INSERT INTO settings(key, value) VALUES(?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )
 
     def create_conversation(self) -> int:
         now = self._now()
@@ -73,7 +93,7 @@ class ChatDatabase:
                     "SELECT title FROM conversations WHERE id = ?", (conversation_id,)
                 ).fetchone()
                 if row and row["title"] == "New chat":
-                    title = content.strip().replace("\\n", " ")[:42] or "New chat"
+                    title = " ".join(content.strip().split())[:42] or "New chat"
                     self.connection.execute(
                         "UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?",
                         (title, now, conversation_id),
@@ -88,6 +108,14 @@ class ChatDatabase:
                     "UPDATE conversations SET updated_at = ? WHERE id = ?",
                     (now, conversation_id),
                 )
+
+    def rename_conversation(self, conversation_id: int, title: str) -> None:
+        clean_title = " ".join(title.strip().split())[:60] or "New chat"
+        with self.connection:
+            self.connection.execute(
+                "UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?",
+                (clean_title, self._now(), conversation_id),
+            )
 
     def delete_conversation(self, conversation_id: int) -> None:
         with self.connection:
