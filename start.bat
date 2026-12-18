@@ -12,10 +12,14 @@ if not exist ".venv\Scripts\python.exe" (
 
 if not exist "logs" mkdir "logs"
 
+REM Remove previous run logs so each launch starts with a clean log.
+if exist "logs\omnix_console.log" del /q "logs\omnix_console.log"
+if exist "logs\image_engine.log" del /q "logs\image_engine.log"
+
 echo Starting OMNIX...
 echo Console output is also saved to logs\omnix_console.log
 echo.
-".venv\Scripts\python.exe" -X faulthandler -u main.py >> "logs\omnix_console.log" 2>&1
+".venv\Scripts\python.exe" -X faulthandler -u main.py > "logs\omnix_console.log" 2>&1
 set APP_EXIT=%ERRORLEVEL%
 
 echo.
