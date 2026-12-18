@@ -24,6 +24,7 @@ except ImportError:
 
 from app.database import ChatDatabase
 from core.ollama_client import OllamaClient, OllamaError
+from app.image_generator import ImageGeneratorWindow
 
 
 ctk.set_appearance_mode("dark")
@@ -183,10 +184,15 @@ class OmnixApp(ctk.CTk):
             command=self.open_knowledge_manager
         ).grid(row=0, column=4, rowspan=2, padx=(0, 5), pady=16)
         ctk.CTkButton(
+            header, text="Images", width=64, height=34, corner_radius=9,
+            fg_color=self.PANEL_2, hover_color="#2b3039",
+            command=self.open_image_generator
+        ).grid(row=0, column=5, rowspan=2, padx=(0, 5), pady=16)
+        ctk.CTkButton(
             header, text="Export", width=64, height=34, corner_radius=9,
             fg_color=self.PANEL_2, hover_color="#2b3039",
             command=self.export_menu
-        ).grid(row=0, column=5, rowspan=2, padx=(0, 16), pady=16)
+        ).grid(row=0, column=6, rowspan=2, padx=(0, 16), pady=16)
 
         self.chat_area = ctk.CTkScrollableFrame(main, fg_color=self.BG, corner_radius=0)
         self.chat_area.grid(row=1, column=0, sticky="nsew", padx=12, pady=12)
@@ -902,6 +908,9 @@ class OmnixApp(ctk.CTk):
             pass
         if self.winfo_exists():
             self.after(60, self._process_events)
+
+    def open_image_generator(self):
+        ImageGeneratorWindow(self)
 
     def on_close(self):
         if self.cancel_event:
