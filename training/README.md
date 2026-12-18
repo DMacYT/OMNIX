@@ -50,3 +50,14 @@ Do not assume the desktop with 16 GB system RAM can fine-tune every model. GPU V
 - Keep a separate evaluation set.
 - Review generated/synthetic examples manually before adding them.
 - Record dataset version and changes alongside each model release.
+
+
+## Merge, deduplicate and split datasets
+
+After reviewing several source JSONL files, combine them into reproducible training and evaluation sets:
+
+```powershell
+py training/build_dataset.py training/my_examples.jsonl training/extra_examples.jsonl --output-dir training/output --eval-ratio 0.1 --seed 42
+```
+
+The script validates each record's message structure, removes exact duplicate records, shuffles with a fixed seed, and writes `train.jsonl` and `eval.jsonl`. It does not assess factual accuracy, safety, copyright, or example quality. Review all records manually. The output folder is intended to remain local and should not be committed if it contains private or unlicensed data.
