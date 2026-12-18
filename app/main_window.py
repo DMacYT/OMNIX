@@ -63,7 +63,7 @@ class OmnixApp(ctk.CTk):
         self.status_var = ctk.StringVar(value="Starting OMNIX...")
         self.search_var = ctk.StringVar(value="")
         self._build_ui()
-        self.new_chat()
+        self._restore_last_conversation()
         self.refresh_models()
         self.after(60, self._process_events)
         self.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -397,10 +397,31 @@ class OmnixApp(ctk.CTk):
         if self.winfo_exists():
             self.after(60, self._process_events)
 
+    def _restore_last_conversation(self):
+        """Resume the previously active chat instead of creating one on every launch."""
+        saved_id = self.db.get_setting("active_conversation_id", "")
+        conversations = self.db.list_conversations()
+        by_id = {int(row["id"]): row for row in conversations}
+
+        try:
+            conversation_id = int(saved_id) if saved_id else None
+        except (TypeError, ValueError):
+            conversation_id = None
+
+        if conversation_id not in by_id:
+            conversation_id = int(conversations[0]["id"]) if conversations else None
+
+        if conversation_id is None:
+            conversation_id = self.db.create_conversation()
+
+        self.open_conversation(conversation_id)
+        self.status_var.set("Previous conversation restored")
+
     def new_chat(self):
         if self.busy:
             return
         self.conversation_id = self.db.create_conversation()
+        self.db.set_setting("active_conversation_id", str(self.conversation_id))
         self._clear_chat_view()
         self._show_welcome()
         self._refresh_history()
@@ -459,6 +480,7 @@ class OmnixApp(ctk.CTk):
         if self.busy:
             return
         self.conversation_id = conversation_id
+        self.db.set_setting("active_conversation_id", str(conversation_id))
         self._clear_chat_view()
         messages = self.db.get_messages(conversation_id)
         if not messages:
