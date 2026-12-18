@@ -881,7 +881,10 @@ class OmnixApp(ctk.CTk):
                 elif kind == "status":
                     self.status_var.set(event[1])
                 elif kind == "callback":
-                    event[1]()
+                    try:
+                        event[1]()
+                    except Exception:
+                        pass
         except queue.Empty:
             pass
         if self.winfo_exists():
